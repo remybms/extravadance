@@ -1,0 +1,475 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum RoleUtilisateur {
+  USER
+  MEMBER
+  BOARD
+  PRESIDENT_TREASURER
+}
+
+enum MembershipStatus {
+  PENDING
+  ACTIVE
+  EXPIRED
+  CANCELLED
+}
+
+enum EventType {
+  STAGE
+  GALA
+  OTHER
+}
+
+enum OrderStatus {
+  PENDING
+  PAID
+  CANCELLED
+  REFUNDED
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  REFUNDED
+}
+
+enum CampaignAudience {
+  ALL_MEMBERS
+  GROUP
+  BOARD
+}
+
+enum CampaignStatus {
+  DRAFT
+  SENDING
+  SENT
+}
+
+enum DeliveryStatus {
+  QUEUED
+  SENT
+  FAILED
+}
+
+enum AccountingType {
+  INCOME
+  EXPENSE
+}
+
+// ------------------------------------------------------------
+//  EPIC : Authentification & utilisateurs
+// ------------------------------------------------------------
+
+model User {
+  id              String    @id @default(uuid())
+  email           String    @unique
+  /// Null si le compte est uniquement créé via Google
+  passwordHash    String
+  firstName       String
+  lastName        String
+  role            RoleUtilisateur      @default(USER)
+  emailVerifiedAt DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  accounts         Account[]
+  memberships      Membership[]
+  orders           Order[]
+  payments         Payment[]
+  emailDeliveries  EmailDelivery[]
+  campaigns        EmailCampaign[]
+  meetingMinutes   MeetingMinutes[]
+  eventPhotos      EventPhoto[]
+  editedPages      Page[]
+  accountingEntries AccountingEntry[]
+  boardProfile     BoardMember?
+
+  @@map("users")
+}
+
+/// Comptes externes liés à un utilisateur (connexion Google)
+model Account {
+  id                String   @id @default(uuid())
+  userId            String
+  provider          String // ex. "google"
+  providerAccountId String
+  createdAt         DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+  @@map("accounts")
+}
+
+// ------------------------------------------------------------
+//  EPIC : Présentation de l'association
+// ------------------------------------------------------------
+
+model Teacher {
+  id        String  @id @default(uuid())
+  firstName String
+  lastName  String
+  bio       String?
+  photoUrl  String?
+  position  Int     @default(0)
+
+  groups Group[]
+
+  @@map("teachers")
+}
+
+/// Membre du bureau affiché sur la page de présentation.
+/// Peut être lié à un compte utilisateur, mais ce n'est pas obligatoire.
+model BoardMember {
+  id          String  @id @default(uuid())
+  userId      String? @unique
+  displayName String
+  title       String // ex. "Présidente", "Trésorier"
+  bio         String?
+  photoUrl    String?
+  position    Int     @default(0)
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@map("board_members")
+}
+
+model Partner {
+  id          String  @id @default(uuid())
+  name        String
+  description String?
+  logoUrl     String?
+  websiteUrl  String?
+  position    Int     @default(0)
+
+  @@map("partners")
+}
+
+/// Pages de contenu modifiables.
+/// isSensitive = true : modifiable uniquement par PRESIDENT_TREASURER
+/// (prix de l'année...). Sinon modifiable par BOARD et plus.
+model Page {
+  id          String   @id @default(uuid())
+  slug        String   @unique
+  title       String
+  content     String   @db.Text
+  isSensitive Boolean  @default(false)
+  updatedAt   DateTime @updatedAt
+  updatedById String?
+
+  updatedBy User? @relation(fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@index([updatedById])
+  @@map("pages")
+}
+
+// ------------------------------------------------------------
+//  EPIC : Costumes
+// ------------------------------------------------------------
+
+model Costume {
+  id          String   @id @default(uuid())
+  name        String
+  description String?
+  category    String?
+  size        String?
+  rentalPrice Decimal? @db.Decimal(8, 2)
+  isAvailable Boolean  @default(true)
+  imageUrls   String[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([category])
+  @@map("costumes")
+}
+
+// ------------------------------------------------------------
+//  EPIC : Adhésions & groupes
+// ------------------------------------------------------------
+
+model Season {
+  id            String   @id @default(uuid())
+  label         String   @unique // ex. "2026-2027"
+  startsAt      DateTime @db.Date
+  endsAt        DateTime @db.Date
+  membershipFee Decimal  @db.Decimal(8, 2)
+  isCurrent     Boolean  @default(false)
+
+  memberships Membership[]
+  groups      Group[]
+
+  @@map("seasons")
+}
+
+model Group {
+  id          String  @id @default(uuid())
+  name        String
+  description String?
+  seasonId    String
+  teacherId   String?
+
+  season      Season          @relation(fields: [seasonId], references: [id], onDelete: Restrict)
+  teacher     Teacher?        @relation(fields: [teacherId], references: [id], onDelete: SetNull)
+  memberships Membership[]
+  campaigns   EmailCampaign[]
+
+  @@unique([seasonId, name])
+  @@index([teacherId])
+  @@map("groups")
+}
+
+/// Adhésion d'un utilisateur pour une saison, avec sa fiche d'adhésion.
+model Membership {
+  id                    String           @id @default(uuid())
+  userId                String
+  seasonId              String
+  status                MembershipStatus @default(PENDING)
+
+  // Fiche d'adhésion
+  birthDate             DateTime?        @db.Date
+  phone                 String?
+  address               String?
+  emergencyContactName  String?
+  emergencyContactPhone String?
+  imageConsent          Boolean          @default(false)
+  notes                 String?
+
+  validatedAt           DateTime?
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Restrict)
+  season   Season    @relation(fields: [seasonId], references: [id], onDelete: Restrict)
+  groups   Group[]
+  payments Payment[]
+
+  @@unique([userId, seasonId])
+  @@index([seasonId, status])
+  @@map("memberships")
+}
+
+// ------------------------------------------------------------
+//  EPIC : Évènements & billetterie
+// ------------------------------------------------------------
+
+model Event {
+  id          String    @id @default(uuid())
+  title       String
+  type        EventType @default(OTHER)
+  description String?
+  location    String?
+  startsAt    DateTime
+  endsAt      DateTime?
+  isPublished Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  ticketTypes TicketType[]
+  photos      EventPhoto[]
+
+  @@index([startsAt])
+  @@map("events")
+}
+
+model TicketType {
+  id        String    @id @default(uuid())
+  eventId   String
+  name      String // ex. "Plein tarif", "Tarif réduit"
+  price     Decimal   @db.Decimal(8, 2)
+  capacity  Int? // null = illimité
+  saleStart DateTime?
+  saleEnd   DateTime?
+
+  event      Event       @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  orderItems OrderItem[]
+
+  @@index([eventId])
+  @@map("ticket_types")
+}
+
+model Order {
+  id          String      @id @default(uuid())
+  userId      String
+  status      OrderStatus @default(PENDING)
+  totalAmount Decimal     @db.Decimal(10, 2)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  user     User        @relation(fields: [userId], references: [id], onDelete: Restrict)
+  items    OrderItem[]
+  payments Payment[]
+
+  @@index([userId, createdAt])
+  @@map("orders")
+}
+
+model OrderItem {
+  id           String  @id @default(uuid())
+  orderId      String
+  ticketTypeId String
+  quantity     Int
+  unitPrice    Decimal @db.Decimal(8, 2) // prix figé au moment de l'achat
+
+  order      Order      @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  ticketType TicketType @relation(fields: [ticketTypeId], references: [id], onDelete: Restrict)
+  tickets    Ticket[]
+
+  @@index([orderId])
+  @@index([ticketTypeId])
+  @@map("order_items")
+}
+
+/// Billet individuel (un par place achetée), identifié par un code unique (QR code).
+model Ticket {
+  id          String    @id @default(uuid())
+  orderItemId String
+  code        String    @unique
+  holderName  String?
+  usedAt      DateTime?
+
+  orderItem OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+
+  @@index([orderItemId])
+  @@map("tickets")
+}
+
+// ------------------------------------------------------------
+//  EPIC : Paiements & comptabilité
+// ------------------------------------------------------------
+
+/// Paiement lié soit à une commande de billets, soit à une adhésion.
+/// À vérifier côté service : exactement un des deux (orderId / membershipId).
+model Payment {
+  id            String        @id @default(uuid())
+  userId        String
+  orderId       String?
+  membershipId  String?
+  amount        Decimal       @db.Decimal(10, 2)
+  status        PaymentStatus @default(PENDING)
+  provider      String? // ex. "stripe", "helloasso"
+  providerRef   String?       @unique
+  paidAt        DateTime?
+  createdAt     DateTime      @default(now())
+
+  user            User             @relation(fields: [userId], references: [id], onDelete: Restrict)
+  order           Order?           @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  membership      Membership?      @relation(fields: [membershipId], references: [id], onDelete: Restrict)
+  accountingEntry AccountingEntry?
+
+  @@index([userId, createdAt])
+  @@index([orderId])
+  @@index([membershipId])
+  @@map("payments")
+}
+
+/// Écritures comptables (visibles par PRESIDENT_TREASURER).
+/// Une écriture peut être générée automatiquement depuis un paiement.
+model AccountingEntry {
+  id          String         @id @default(uuid())
+  date        DateTime       @db.Date
+  label       String
+  amount      Decimal        @db.Decimal(10, 2)
+  type        AccountingType
+  category    String?
+  paymentId   String?        @unique
+  createdById String?
+  createdAt   DateTime       @default(now())
+
+  payment   Payment? @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+  createdBy User?    @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([date])
+  @@index([type, category])
+  @@map("accounting_entries")
+}
+
+// ------------------------------------------------------------
+//  EPIC : Communication (campagnes d'emails, photos, PV d'AG)
+// ------------------------------------------------------------
+
+model EmailCampaign {
+  id          String           @id @default(uuid())
+  subject     String
+  body        String           @db.Text
+  audience    CampaignAudience @default(ALL_MEMBERS)
+  groupId     String? // renseigné si audience = GROUP
+  status      CampaignStatus   @default(DRAFT)
+  createdById String?
+  sentAt      DateTime?
+  createdAt   DateTime         @default(now())
+
+  group      Group?          @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  createdBy  User?           @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  deliveries EmailDelivery[]
+
+  @@index([createdById])
+  @@index([groupId])
+  @@map("email_campaigns")
+}
+
+/// Un envoi par destinataire : permet à l'adhérent de consulter les mails reçus.
+model EmailDelivery {
+  id         String         @id @default(uuid())
+  campaignId String
+  userId     String
+  status     DeliveryStatus @default(QUEUED)
+  sentAt     DateTime?
+  readAt     DateTime?
+
+  campaign EmailCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([campaignId, userId])
+  @@index([userId, sentAt])
+  @@map("email_deliveries")
+}
+
+/// Photos d'évènements partagées (visibles par les adhérents).
+model EventPhoto {
+  id           String   @id @default(uuid())
+  eventId      String
+  url          String
+  caption      String?
+  uploadedById String?
+  createdAt    DateTime @default(now())
+
+  event      Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  uploadedBy User? @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+
+  @@index([eventId])
+  @@index([uploadedById])
+  @@map("event_photos")
+}
+
+/// Procès-verbal d'assemblée générale, rédigé par le bureau puis partagé.
+model MeetingMinutes {
+  id          String    @id @default(uuid())
+  title       String
+  meetingDate DateTime  @db.Date
+  content     String    @db.Text
+  isShared    Boolean   @default(false)
+  sharedAt    DateTime?
+  authorId    String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  author User? @relation(fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([meetingDate])
+  @@index([authorId])
+  @@map("meeting_minutes")
+}

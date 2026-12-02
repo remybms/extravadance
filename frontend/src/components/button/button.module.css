@@ -1,0 +1,45 @@
+.button{
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.625rem 1rem;
+    border-radius: 0.5rem;
+    font-family: inherit;
+    font-size: 0.875rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.button:disabled{
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.icon{
+    display: inline-flex;
+    align-items: center;
+    font-size: 1rem;
+    line-height: 1;
+}
+
+/* Violet plein : action principale */
+.primary{
+    border: 1px solid transparent;
+    background-color: var(--color-primary);
+    color: var(--color-on-primary);
+}
+
+.primary:hover:not(:disabled){
+    background-color: var(--color-primary-hover);
+}
+
+/* Blanc avec bordure : action secondaire */
+.secondary{
+    border: 1px solid #e6e3f0;
+    background-color: #ffffff;
+    color: #1c1b2e;
+}
+
+.secondary:hover:not(:disabled){
+    background-color: #f4f3f9;
+}

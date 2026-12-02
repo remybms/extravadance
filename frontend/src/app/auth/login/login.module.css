@@ -1,0 +1,36 @@
+.page {
+    flex: 1;
+    display: grid;
+    place-items: center;
+    padding: 1.5rem;
+    min-height: 100vh;
+}
+
+.card {
+    display: flex;
+    flex-direction: column;
+    background-color: var(--color-surface);
+    padding: 2rem;
+    border: 1px solid var(--color-border);
+    width: 100%;
+    max-width: 440px;
+    border-radius: 0.5rem;
+    gap: 1rem;
+    color: var(--color-text);
+}
+
+.form {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+
+.title {
+    margin: 0;
+    font-weight: 700;
+}
+
+.subtitle {
+    margin: 0;
+    color: var(--color-text-muted);
+}
